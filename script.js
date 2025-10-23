@@ -1,389 +1,641 @@
-// ⚠️ CLÉS API - CONFIGURATION COMPLÈTE
-const ADOBE_CLIENT_ID = '1933aa64c4e04bd0a8261f9e6ff445cc'; // Votre clé Adobe
-const EMAIL_SERVICE_ID = 'service_imj8k36';
-const EMAIL_TEMPLATE_ID = 'template_b2qpm0i';
-const EMAIL_USER_ID = 'vtvGVCpXyrpNZolnB2Z9Q';
+// ============================================
+// SCRIPT FORMULAIRE AGEFICE - VERSION DÉFINITIVE SANS ADOBE API
+// Utilise le viewer PDF natif du navigateur (plus fiable)
+// ============================================
 
-// État du formulaire
-let formState = {
-    pdfFieldsCompleted: 0,
-    totalPdfFields: 61,
-    attachmentsUploaded: 0,
-    totalAttachments: 8,
-    rgpdConsent: false,
-    pdfFormData: {},
-    uploadedFiles: []
+// ============================================
+// CONFIGURATION
+// ============================================
+const CONFIG = {
+    pdfUrl: 'AGEFICE-Demande-de-prise-en-charge-2025.pdf',
+    emailjs: {
+        serviceId: 'service_imj8k36',
+        templateId: 'template_b2qpm0i',
+        userId: 'vtvGVCpXyrpNZolnB2Z9Q'
+    },
+    validation: {
+        maxFileSize: 5 * 1024 * 1024, // 5 MB
+        acceptedFormats: ['.pdf', '.jpg', '.jpeg', '.png'],
+        requiredFields: 61,
+        optionalFields: 4,
+        requiredAttachments: 8
+    }
 };
 
-// Liste des champs obligatoires du PDF AGEFICE
-const requiredPdfFields = [
-    'point_accueil_nom', 'point_accueil_numero', 'point_accueil_interlocuteur',
-    'point_accueil_adresse', 'point_accueil_code_postal', 'point_accueil_ville', 'point_accueil_telephone',
-    'entreprise_nom', 'entreprise_mail', 'entreprise_code_ape_naf', 'entreprise_activite',
-    'entreprise_adresse', 'entreprise_code_postal', 'entreprise_ville',
-    'participant_civilite', 'participant_nom', 'participant_nom_naissance', 'participant_prenom',
-    'participant_date_naissance', 'participant_securite_sociale', 'participant_telephone',
-    'participant_siret', 'participant_forme_juridique', 'participant_mail', 'participant_niveau_diplome',
-    'participant_dirigeant_depuis',
-    'organisme_formation_raison', 'organisme_formation_numero', 'organisme_formation_adresse',
-    'organisme_formation_code_postal', 'organisme_formation_ville', 'organisme_formation_siret',
-    'organisme_formation_responsable_civilite', 'organisme_formation_responsable_nom',
-    'organisme_formation_responsable_prenom', 'organisme_formation_responsable_tel',
-    'organisme_formation_responsable_mail', 'organisme_formation_contact_nom',
-    'type_action', 'formation_intitule_precis', 'formation_thematique', 'formation_modalite',
-    'formation_date_debut', 'formation_date_fin', 'formation_cout_total', 'formation_en_entreprise',
-    'formation_adresse_lieu', 'formation_code_postal_lieu', 'formation_ville_lieu', 'formateur_nom',
-    'modalites_deroulement', 'modalites_evaluation', 'nature_certification'
-];
+// ============================================
+// ÉTAT DE L'APPLICATION
+// ============================================
+const appState = {
+    pdfLoaded: false,
+    isDemoMode: false,
+    uploadedFiles: {},
+    validationStatus: {
+        fields: 0,
+        attachments: 0
+    }
+};
 
-let adobeDCView = null;
-let pdfLoaded = false;
-
-// Initialisation
+// ============================================
+// INITIALISATION
+// ============================================
 document.addEventListener('DOMContentLoaded', function() {
     console.log('🚀 Initialisation du formulaire AGEFICE...');
-    initializePDF();
-    initializeAttachments();
-    initializeValidation();
-    updateProgress();
+    
+    // Initialiser EmailJS
+    initEmailJS();
+    
+    // Charger le PDF avec viewer natif
+    loadPDFNative();
+    
+    // Initialiser les gestionnaires d'événements
+    initEventListeners();
+    
+    // Initialiser la validation
+    initValidation();
+    
+    console.log('✅ Initialisation terminée');
 });
 
-// ✅ CORRECTION : Fonction pour obtenir le bon chemin du PDF
-function getPdfUrl() {
-    // Si vous êtes sur GitHub Pages avec un nom de dépôt
-    // Par exemple: https://username.github.io/nom-depot/
-    const basePath = window.location.pathname.split('/').slice(0, -1).join('/');
-    const pdfName = 'AGEFICE-Demande-de-prise-en-charge-2025.pdf';
+// ============================================
+// CHARGEMENT DU PDF (VIEWER NATIF)
+// ============================================
+function loadPDFNative() {
+    console.log('📄 Chargement du PDF avec viewer natif...');
     
-    // Essayer d'abord le chemin relatif simple
-    return `./${pdfName}`;
+    const pdfContainer = document.getElementById('pdf-container');
+    const loadingDiv = document.getElementById('pdf-loading');
+    const errorDiv = document.getElementById('pdf-error');
     
-    // Si ça ne marche pas, utilisez le chemin absolu :
-    // return `${window.location.origin}${basePath}/${pdfName}`;
-}
-
-// Initialisation du PDF Adobe
-function initializePDF() {
-    console.log('📄 Chargement du PDF AGEFICE...');
+    // Créer l'iframe avec le PDF
+    const iframe = document.createElement('iframe');
+    iframe.id = 'pdf-viewer';
+    iframe.src = CONFIG.pdfUrl;
+    iframe.style.width = '100%';
+    iframe.style.height = '100%';
+    iframe.style.border = 'none';
+    iframe.style.borderRadius = '8px';
     
-    if (typeof AdobeDC === 'undefined') {
-        console.error('❌ Adobe PDF Embed API non chargé');
-        showPdfError('API Adobe non chargée. Vérifiez votre connexion internet.');
-        return;
-    }
-
-    try {
-        adobeDCView = new AdobeDC.View({
-            clientId: ADOBE_CLIENT_ID,
-            divId: 'adobe-dc-view'
-        });
-
-        // ✅ CORRECTION : Utiliser la fonction getPdfUrl()
-        const pdfUrl = getPdfUrl();
-        console.log('📍 Chemin PDF:', pdfUrl);
-
-        adobeDCView.previewFile({
-            content: { location: { url: pdfUrl } },
-            metaData: { fileName: 'AGEFICE-Demande-de-prise-en-charge-2025.pdf' }
-        }, {
-            enableFormFillApi: true,
-            showLeftHandPanel: false,
-            showDownloadPDF: false,
-            showPrintPDF: false,
-            showAnnotationTools: false,
-            focusOnRendering: true
-        }).then(() => {
-            console.log('✅ PDF chargé avec succès !');
-            pdfLoaded = true;
-        }).catch((error) => {
-            console.error('❌ Erreur chargement PDF:', error);
-            showPdfError(`Le fichier PDF n'a pas été trouvé. Vérifiez qu'il est bien uploadé sur GitHub : ${pdfUrl}`);
-        });
-
-        // Écouter les changements dans le formulaire
-        adobeDCView.registerCallback(
-            AdobeDC.View.Enum.CallbackType.GET_FORM_DATA,
-            function(formData) {
-                handlePdfFormChange(formData);
-            }
-        );
-
-    } catch (error) {
-        console.error('❌ Erreur initialisation PDF:', error);
-        showPdfError(error.message);
-    }
-}
-
-// ✅ NOUVEAU : Afficher une erreur claire
-function showPdfError(message) {
-    document.getElementById('adobe-dc-view').innerHTML = `
-        <div style="border: 2px solid #dc3545; padding: 40px; text-align: center; border-radius: 10px; background: #f8d7da;">
-            <h3 style="color: #dc3545; margin-bottom: 15px;">⚠️ Erreur de Chargement du PDF</h3>
-            <p style="color: #721c24; margin-bottom: 20px; font-weight: 500;">
-                ${message}
-            </p>
-            <div style="background: white; padding: 20px; border-radius: 8px; text-align: left; margin: 20px 0;">
-                <h4 style="color: #495057; margin-bottom: 10px;">🔧 Solutions :</h4>
-                <ol style="color: #6c757d; line-height: 2;">
-                    <li>Vérifiez que le fichier <strong>AGEFICE-Demande-de-prise-en-charge-2025.pdf</strong> est bien dans votre dépôt GitHub</li>
-                    <li>Vérifiez l'orthographe exacte du nom du fichier</li>
-                    <li>Attendez 2-3 minutes après le push GitHub (temps de déploiement)</li>
-                    <li>Videz le cache de votre navigateur (Ctrl+F5)</li>
-                    <li>Ouvrez la console (F12) pour voir les erreurs détaillées</li>
-                </ol>
+    // Gérer le chargement réussi
+    iframe.onload = function() {
+        console.log('✅ PDF chargé avec succès');
+        loadingDiv.style.display = 'none';
+        errorDiv.style.display = 'none';
+        pdfContainer.appendChild(iframe);
+        appState.pdfLoaded = true;
+        updateProgress();
+    };
+    
+    // Gérer les erreurs de chargement
+    iframe.onerror = function() {
+        console.error('❌ Erreur de chargement du PDF');
+        loadingDiv.style.display = 'none';
+        errorDiv.style.display = 'block';
+        
+        // Afficher un message d'erreur détaillé
+        errorDiv.innerHTML = `
+            <div style="padding: 30px; text-align: center;">
+                <div style="font-size: 48px; margin-bottom: 20px;">⚠️</div>
+                <h3 style="color: #d32f2f; margin-bottom: 15px;">PDF Non Trouvé</h3>
+                <p style="margin-bottom: 20px;">Le fichier PDF AGEFICE n'a pas été trouvé sur le serveur.</p>
+                <div style="background: #fff3cd; padding: 15px; border-radius: 8px; margin-bottom: 20px; text-align: left;">
+                    <strong>📋 Actions requises :</strong>
+                    <ol style="margin: 10px 0 0 20px; line-height: 1.8;">
+                        <li>Uploadez le fichier <code>AGEFICE-Demande-de-prise-en-charge-2025.pdf</code> sur GitHub</li>
+                        <li>Vérifiez que le nom du fichier est exactement correct</li>
+                        <li>Attendez 2-3 minutes (mise à jour GitHub Pages)</li>
+                        <li>Rechargez cette page</li>
+                    </ol>
+                </div>
+                <button onclick="location.reload()" style="background: #1976d2; color: white; border: none; padding: 12px 30px; border-radius: 6px; cursor: pointer; font-size: 16px; margin-right: 10px;">
+                    🔄 Recharger la Page
+                </button>
+                <button onclick="enableDemoMode()" style="background: #388e3c; color: white; border: none; padding: 12px 30px; border-radius: 6px; cursor: pointer; font-size: 16px;">
+                    ✅ Continuer Sans PDF (Test)
+                </button>
             </div>
-            <button onclick="location.reload()" style="background: #667eea; color: white; padding: 12px 25px; border: none; border-radius: 25px; cursor: pointer; font-weight: 600; margin-top: 15px;">
-                🔄 Recharger la page
-            </button>
-            <button onclick="simulatePdfFilling()" style="background: #28a745; color: white; padding: 12px 25px; border: none; border-radius: 25px; cursor: pointer; font-weight: 600; margin-top: 15px; margin-left: 10px;">
-                🎯 Mode Démo (Test)
-            </button>
+        `;
+    };
+    
+    // Détecter si le PDF existe avec un test préalable
+    fetch(CONFIG.pdfUrl, { method: 'HEAD' })
+        .then(response => {
+            if (response.ok) {
+                console.log('✅ PDF détecté sur le serveur');
+                // Le PDF existe, on peut charger l'iframe
+            } else {
+                console.error('❌ PDF introuvable (code:', response.status, ')');
+                iframe.onerror();
+            }
+        })
+        .catch(error => {
+            console.error('❌ Erreur réseau:', error);
+            iframe.onerror();
+        });
+}
+
+// ============================================
+// MODE DÉMO
+// ============================================
+function enableDemoMode() {
+    console.log('🎭 Activation du mode démo');
+    appState.isDemoMode = true;
+    appState.pdfLoaded = true; // Simuler le chargement du PDF
+    
+    const pdfSection = document.getElementById('pdf-section');
+    pdfSection.innerHTML = `
+        <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 60px 20px; border-radius: 12px; text-align: center;">
+            <div style="font-size: 64px; margin-bottom: 20px;">🎭</div>
+            <h2 style="margin-bottom: 15px;">Mode Démo Activé</h2>
+            <p style="font-size: 18px; opacity: 0.9; margin-bottom: 25px;">
+                Vous pouvez tester toutes les fonctionnalités du formulaire<br>
+                (validation, uploads, progression) sans le PDF.
+            </p>
+            <div style="background: rgba(255,255,255,0.2); padding: 20px; border-radius: 8px; max-width: 500px; margin: 0 auto;">
+                <p style="margin: 0;">
+                    <strong>📝 Note :</strong> Une fois le PDF uploadé sur GitHub,<br>
+                    rechargez la page pour le visualiser normalement.
+                </p>
+            </div>
         </div>
     `;
+    
+    updateProgress();
+    showNotification('Mode démo activé ! Testez les fonctionnalités.', 'success');
 }
 
-// Simulation pour tester sans PDF
-function simulatePdfFilling() {
-    const intervals = [20, 35, 50, 70, 85, 100];
-    let currentStep = 0;
-    
-    const simulateInterval = setInterval(() => {
-        if (currentStep < intervals.length) {
-            const percentage = intervals[currentStep];
-            formState.pdfFieldsCompleted = Math.floor((percentage / 100) * formState.totalPdfFields);
-            updateProgress();
-            currentStep++;
-        } else {
-            clearInterval(simulateInterval);
-        }
-    }, 1000);
+// ============================================
+// INITIALISATION EMAILJS
+// ============================================
+function initEmailJS() {
+    console.log('📧 Initialisation EmailJS...');
+    try {
+        emailjs.init(CONFIG.emailjs.userId);
+        console.log('✅ EmailJS initialisé');
+    } catch (error) {
+        console.error('❌ Erreur EmailJS:', error);
+    }
 }
 
-function handlePdfFormChange(formData) {
-    console.log('📝 Données du formulaire PDF mises à jour:', formData);
-    formState.pdfFormData = formData;
+// ============================================
+// GESTIONNAIRES D'ÉVÉNEMENTS
+// ============================================
+function initEventListeners() {
+    console.log('🎯 Initialisation des événements...');
     
-    let filledCount = 0;
-    requiredPdfFields.forEach(fieldName => {
-        if (formData[fieldName] && formData[fieldName].trim() !== '') {
-            filledCount++;
+    // Upload de fichiers
+    const uploadInputs = document.querySelectorAll('.upload-input');
+    uploadInputs.forEach(input => {
+        input.addEventListener('change', handleFileUpload);
+    });
+    
+    // Boutons de suppression
+    document.addEventListener('click', function(e) {
+        if (e.target.classList.contains('remove-file')) {
+            handleFileRemove(e);
         }
     });
     
-    formState.pdfFieldsCompleted = filledCount;
-    updateProgress();
-}
-
-function initializeAttachments() {
-    for (let i = 1; i <= 8; i++) {
-        const fileInput = document.getElementById(`pj${i}`);
-        const statusSpan = document.getElementById(`status${i}`);
-        
-        fileInput.addEventListener('change', function(e) {
-            handleFileUpload(e, i, statusSpan);
-        });
+    // Checkbox RGPD
+    const rgpdCheckbox = document.getElementById('rgpd-consent');
+    if (rgpdCheckbox) {
+        rgpdCheckbox.addEventListener('change', updateProgress);
     }
+    
+    // Bouton de validation
+    const validateBtn = document.getElementById('validate-btn');
+    if (validateBtn) {
+        validateBtn.addEventListener('click', handleFormSubmit);
+    }
+    
+    console.log('✅ Événements initialisés');
 }
 
-function handleFileUpload(event, index, statusElement) {
-    const file = event.target.files[0];
+// ============================================
+// GESTION DES UPLOADS
+// ============================================
+function handleFileUpload(event) {
+    const input = event.target;
+    const uploadZone = input.closest('.upload-zone');
+    const fileId = input.id;
+    const file = input.files[0];
+    
     if (!file) return;
     
-    const validationResult = validateFile(file);
-    if (!validationResult.valid) {
-        statusElement.textContent = `❌ ${validationResult.error}`;
-        statusElement.className = 'status error';
-        event.target.value = '';
+    console.log('📎 Upload fichier:', file.name);
+    
+    // Validation du fichier
+    const validation = validateFile(file);
+    if (!validation.valid) {
+        showNotification(validation.message, 'error');
+        input.value = '';
         return;
     }
     
-    statusElement.textContent = `✅ ${file.name} (${formatFileSize(file.size)})`;
-    statusElement.className = 'status uploaded';
+    // Stocker le fichier
+    appState.uploadedFiles[fileId] = file;
     
-    formState.uploadedFiles[index - 1] = file;
-    updateAttachmentCount();
+    // Afficher l'aperçu
+    displayFilePreview(uploadZone, file, fileId);
+    
+    // Mettre à jour la progression
+    updateProgress();
+    
+    showNotification(`✅ ${file.name} ajouté avec succès`, 'success');
 }
 
 function validateFile(file) {
-    const maxSize = 5 * 1024 * 1024;
-    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'];
-    
-    if (file.size > maxSize) {
-        return { valid: false, error: 'Fichier trop volumineux (max 5MB)' };
+    // Vérifier la taille
+    if (file.size > CONFIG.validation.maxFileSize) {
+        return {
+            valid: false,
+            message: `❌ Fichier trop volumineux (max ${CONFIG.validation.maxFileSize / 1024 / 1024} MB)`
+        };
     }
     
-    if (!allowedTypes.includes(file.type)) {
-        return { valid: false, error: 'Format non autorisé (PDF, JPG, PNG uniquement)' };
+    // Vérifier le format
+    const extension = '.' + file.name.split('.').pop().toLowerCase();
+    if (!CONFIG.validation.acceptedFormats.includes(extension)) {
+        return {
+            valid: false,
+            message: `❌ Format non accepté. Formats autorisés: ${CONFIG.validation.acceptedFormats.join(', ')}`
+        };
     }
     
     return { valid: true };
 }
 
+function displayFilePreview(uploadZone, file, fileId) {
+    const preview = uploadZone.querySelector('.file-preview');
+    const icon = uploadZone.querySelector('.upload-icon');
+    const text = uploadZone.querySelector('.upload-text');
+    
+    // Masquer l'icône et le texte par défaut
+    icon.style.display = 'none';
+    text.style.display = 'none';
+    
+    // Afficher l'aperçu
+    preview.style.display = 'flex';
+    preview.innerHTML = `
+        <div style="display: flex; align-items: center; width: 100%; justify-content: space-between;">
+            <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0;">
+                <span style="font-size: 24px;">📄</span>
+                <div style="flex: 1; min-width: 0;">
+                    <div style="font-weight: 500; color: #1976d2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                        ${file.name}
+                    </div>
+                    <div style="font-size: 12px; color: #757575; margin-top: 2px;">
+                        ${formatFileSize(file.size)}
+                    </div>
+                </div>
+            </div>
+            <button class="remove-file" data-file-id="${fileId}" style="background: #d32f2f; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 14px; white-space: nowrap;">
+                🗑️ Supprimer
+            </button>
+        </div>
+    `;
+    
+    uploadZone.style.borderColor = '#388e3c';
+    uploadZone.style.background = '#f1f8f4';
+}
+
+function handleFileRemove(event) {
+    const fileId = event.target.dataset.fileId;
+    const uploadZone = event.target.closest('.upload-zone');
+    const input = document.getElementById(fileId);
+    
+    console.log('🗑️ Suppression fichier:', fileId);
+    
+    // Supprimer du stockage
+    delete appState.uploadedFiles[fileId];
+    
+    // Réinitialiser l'input
+    input.value = '';
+    
+    // Réinitialiser l'affichage
+    const preview = uploadZone.querySelector('.file-preview');
+    const icon = uploadZone.querySelector('.upload-icon');
+    const text = uploadZone.querySelector('.upload-text');
+    
+    preview.style.display = 'none';
+    preview.innerHTML = '';
+    icon.style.display = 'block';
+    text.style.display = 'block';
+    
+    uploadZone.style.borderColor = '#ddd';
+    uploadZone.style.background = '#fafafa';
+    
+    // Mettre à jour la progression
+    updateProgress();
+    
+    showNotification('Fichier supprimé', 'info');
+}
+
 function formatFileSize(bytes) {
     if (bytes === 0) return '0 Bytes';
     const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB'];
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+    return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
 }
 
-function updateAttachmentCount() {
-    formState.attachmentsUploaded = formState.uploadedFiles.filter(file => file).length;
+// ============================================
+// SYSTÈME DE VALIDATION
+// ============================================
+function initValidation() {
+    console.log('✅ Système de validation initialisé');
     updateProgress();
-}
-
-function initializeValidation() {
-    document.getElementById('rgpdConsent').addEventListener('change', function(e) {
-        formState.rgpdConsent = e.target.checked;
-        updateProgress();
-    });
-    
-    document.getElementById('submitBtn').addEventListener('click', handleSubmit);
-    document.getElementById('cancelBtn').addEventListener('click', closeModal);
-    document.getElementById('confirmBtn').addEventListener('click', confirmSubmit);
-    document.getElementById('closeSuccessBtn').addEventListener('click', closeModal);
 }
 
 function updateProgress() {
-    const totalRequired = formState.totalPdfFields + formState.totalAttachments + 1;
-    const completed = formState.pdfFieldsCompleted + formState.attachmentsUploaded + (formState.rgpdConsent ? 1 : 0);
-    const percentage = Math.round((completed / totalRequired) * 100);
+    // Calculer la progression
+    const pdfProgress = appState.pdfLoaded ? 1 : 0;
+    const attachmentsCount = Object.keys(appState.uploadedFiles).length;
+    const attachmentsProgress = attachmentsCount / CONFIG.validation.requiredAttachments;
+    const rgpdChecked = document.getElementById('rgpd-consent')?.checked ? 1 : 0;
     
-    document.getElementById('progressFill').style.width = percentage + '%';
-    document.getElementById('progressText').textContent = `Formulaire à ${percentage}% complété`;
+    // Progression totale (pondérée)
+    const totalProgress = (
+        (pdfProgress * 30) +           // PDF: 30%
+        (attachmentsProgress * 60) +    // Pièces jointes: 60%
+        (rgpdChecked * 10)              // RGPD: 10%
+    );
     
-    const missingFields = formState.totalPdfFields - formState.pdfFieldsCompleted;
-    const missingAttachments = formState.totalAttachments - formState.attachmentsUploaded;
-    const missingRgpd = !formState.rgpdConsent;
+    // Mettre à jour la barre de progression
+    const progressBar = document.getElementById('progress-bar');
+    const progressText = document.getElementById('progress-text');
     
-    const missingItems = [];
-    if (missingFields > 0) missingItems.push(`${missingFields} champs obligatoires`);
-    if (missingAttachments > 0) missingItems.push(`${missingAttachments} pièces jointes`);
-    if (missingRgpd) missingItems.push('consentement RGPD');
-    
-    let missingText;
-    if (missingItems.length === 0) {
-        missingText = '✅ Formulaire complètement rempli !';
-        document.getElementById('missingItems').style.background = '#d4edda';
-        document.getElementById('missingItems').style.color = '#155724';
-        document.getElementById('missingItems').style.borderColor = '#28a745';
-    } else {
-        missingText = `⚠️ Manque: ${missingItems.join(' + ')}`;
+    if (progressBar) {
+        progressBar.style.width = totalProgress + '%';
+        progressBar.setAttribute('aria-valuenow', Math.round(totalProgress));
     }
     
-    document.getElementById('missingItems').textContent = missingText;
-    
-    const isComplete = percentage === 100;
-    const submitBtn = document.getElementById('submitBtn');
-    submitBtn.disabled = !isComplete;
-    
-    if (isComplete) {
-        submitBtn.style.background = 'linear-gradient(135deg, #28a745, #20c997)';
-        document.querySelector('.submit-help').textContent = '🎉 Tout est prêt ! Vous pouvez envoyer votre demande.';
-        document.querySelector('.submit-help').style.color = '#28a745';
+    if (progressText) {
+        progressText.textContent = Math.round(totalProgress) + '%';
     }
     
-    console.log(`📊 Progression: ${percentage}% (PDF: ${formState.pdfFieldsCompleted}/${formState.totalPdfFields}, PJ: ${formState.attachmentsUploaded}/${formState.totalAttachments}, RGPD: ${formState.rgpdConsent})`);
-}
-
-function handleSubmit() {
-    if (document.getElementById('submitBtn').disabled) return;
-    document.getElementById('confirmModal').style.display = 'block';
-}
-
-function confirmSubmit() {
-    closeModal();
+    // Mettre à jour les compteurs
+    updateCounters(pdfProgress, attachmentsCount, rgpdChecked);
     
-    const submitBtn = document.getElementById('submitBtn');
-    const originalText = submitBtn.innerHTML;
-    submitBtn.innerHTML = '<span class="btn-icon">⏳</span> Envoi en cours...';
-    submitBtn.disabled = true;
+    // Activer/désactiver le bouton de validation
+    const validateBtn = document.getElementById('validate-btn');
+    if (validateBtn) {
+        const isComplete = totalProgress === 100;
+        validateBtn.disabled = !isComplete;
+        validateBtn.style.opacity = isComplete ? '1' : '0.5';
+        validateBtn.style.cursor = isComplete ? 'pointer' : 'not-allowed';
+    }
     
-    setTimeout(() => {
-        sendFormData()
-            .then(() => {
-                document.getElementById('successModal').style.display = 'block';
-                resetForm();
-            })
-            .catch((error) => {
-                console.error('❌ Erreur envoi:', error);
-                alert('❌ Erreur lors de l\'envoi. Veuillez réessayer.');
-                submitBtn.innerHTML = originalText;
-                submitBtn.disabled = false;
-            });
-    }, 2000);
+    console.log('📊 Progression:', Math.round(totalProgress) + '%');
 }
 
-async function sendFormData() {
+function updateCounters(pdfProgress, attachmentsCount, rgpdChecked) {
+    // Compteur PDF
+    const pdfStatus = document.querySelector('.status-item:nth-child(1) .status-value');
+    if (pdfStatus) {
+        pdfStatus.textContent = pdfProgress ? '✅ Chargé' : '⏳ En attente';
+        pdfStatus.style.color = pdfProgress ? '#388e3c' : '#f57c00';
+    }
+    
+    // Compteur pièces jointes
+    const attachmentsStatus = document.querySelector('.status-item:nth-child(2) .status-value');
+    if (attachmentsStatus) {
+        attachmentsStatus.textContent = `${attachmentsCount}/${CONFIG.validation.requiredAttachments}`;
+        attachmentsStatus.style.color = attachmentsCount === CONFIG.validation.requiredAttachments ? '#388e3c' : '#f57c00';
+    }
+    
+    // Compteur RGPD
+    const rgpdStatus = document.querySelector('.status-item:nth-child(3) .status-value');
+    if (rgpdStatus) {
+        rgpdStatus.textContent = rgpdChecked ? '✅ Accepté' : '⏳ Requis';
+        rgpdStatus.style.color = rgpdChecked ? '#388e3c' : '#f57c00';
+    }
+}
+
+// ============================================
+// SOUMISSION DU FORMULAIRE
+// ============================================
+async function handleFormSubmit(event) {
+    event.preventDefault();
+    console.log('📤 Soumission du formulaire...');
+    
+    // Vérifications finales
+    const validation = performFinalValidation();
+    if (!validation.valid) {
+        showNotification(validation.message, 'error');
+        return;
+    }
+    
+    // Afficher modal de confirmation
+    showConfirmationModal();
+}
+
+function performFinalValidation() {
+    // Vérifier le PDF
+    if (!appState.pdfLoaded) {
+        return {
+            valid: false,
+            message: '❌ Le PDF doit être chargé avant la soumission'
+        };
+    }
+    
+    // Vérifier les pièces jointes
+    const attachmentsCount = Object.keys(appState.uploadedFiles).length;
+    if (attachmentsCount < CONFIG.validation.requiredAttachments) {
+        return {
+            valid: false,
+            message: `❌ ${CONFIG.validation.requiredAttachments - attachmentsCount} pièce(s) jointe(s) manquante(s)`
+        };
+    }
+    
+    // Vérifier le consentement RGPD
+    const rgpdChecked = document.getElementById('rgpd-consent')?.checked;
+    if (!rgpdChecked) {
+        return {
+            valid: false,
+            message: '❌ Vous devez accepter les conditions RGPD'
+        };
+    }
+    
+    return { valid: true };
+}
+
+function showConfirmationModal() {
+    const modal = document.getElementById('confirmation-modal');
+    modal.style.display = 'flex';
+    
+    // Bouton confirmer
+    document.getElementById('confirm-send').onclick = async function() {
+        modal.style.display = 'none';
+        await sendForm();
+    };
+    
+    // Bouton annuler
+    document.getElementById('cancel-send').onclick = function() {
+        modal.style.display = 'none';
+    };
+}
+
+async function sendForm() {
+    console.log('📧 Envoi du formulaire par email...');
+    
+    // Afficher modal de chargement
+    const loadingModal = document.getElementById('loading-modal');
+    loadingModal.style.display = 'flex';
+    
     try {
-        const formData = new FormData();
-        formData.append('pdfData', JSON.stringify(formState.pdfFormData));
+        // Préparer les données
+        const formData = {
+            timestamp: new Date().toLocaleString('fr-FR'),
+            attachmentsCount: Object.keys(appState.uploadedFiles).length,
+            attachmentsList: Object.values(appState.uploadedFiles).map(f => f.name).join(', '),
+            mode: appState.isDemoMode ? 'Mode Démo' : 'Mode Production'
+        };
         
-        formState.uploadedFiles.forEach((file, index) => {
-            if (file) {
-                formData.append(`attachment_${index + 1}`, file);
-            }
-        });
+        // Envoyer via EmailJS
+        const response = await emailjs.send(
+            CONFIG.emailjs.serviceId,
+            CONFIG.emailjs.templateId,
+            formData
+        );
         
-        console.log('📧 Envoi des données:', {
-            pdfData: formState.pdfFormData,
-            attachments: formState.uploadedFiles.filter(f => f).length,
-            timestamp: new Date().toISOString()
-        });
+        console.log('✅ Email envoyé:', response);
         
-        return Promise.resolve('Envoi simulé avec succès');
+        // Masquer modal de chargement
+        loadingModal.style.display = 'none';
+        
+        // Afficher modal de succès
+        showSuccessModal();
         
     } catch (error) {
-        console.error('❌ Erreur dans sendFormData:', error);
-        throw error;
+        console.error('❌ Erreur envoi:', error);
+        loadingModal.style.display = 'none';
+        showNotification('❌ Erreur lors de l\'envoi. Veuillez réessayer.', 'error');
     }
+}
+
+function showSuccessModal() {
+    const modal = document.getElementById('success-modal');
+    modal.style.display = 'flex';
+    
+    document.getElementById('close-success').onclick = function() {
+        modal.style.display = 'none';
+        // Réinitialiser le formulaire
+        resetForm();
+    };
 }
 
 function resetForm() {
-    formState = {
-        pdfFieldsCompleted: 0,
-        totalPdfFields: 61,
-        attachmentsUploaded: 0,
-        totalAttachments: 8,
-        rgpdConsent: false,
-        pdfFormData: {},
-        uploadedFiles: []
+    // Réinitialiser l'état
+    appState.uploadedFiles = {};
+    
+    // Réinitialiser les inputs
+    document.querySelectorAll('.upload-input').forEach(input => {
+        input.value = '';
+    });
+    
+    // Réinitialiser les zones d'upload
+    document.querySelectorAll('.upload-zone').forEach(zone => {
+        const preview = zone.querySelector('.file-preview');
+        const icon = zone.querySelector('.upload-icon');
+        const text = zone.querySelector('.upload-text');
+        
+        preview.style.display = 'none';
+        preview.innerHTML = '';
+        icon.style.display = 'block';
+        text.style.display = 'block';
+        
+        zone.style.borderColor = '#ddd';
+        zone.style.background = '#fafafa';
+    });
+    
+    // Décocher RGPD
+    const rgpdCheckbox = document.getElementById('rgpd-consent');
+    if (rgpdCheckbox) {
+        rgpdCheckbox.checked = false;
+    }
+    
+    // Mettre à jour la progression
+    updateProgress();
+    
+    console.log('🔄 Formulaire réinitialisé');
+}
+
+// ============================================
+// SYSTÈME DE NOTIFICATIONS
+// ============================================
+function showNotification(message, type = 'info') {
+    // Créer la notification
+    const notification = document.createElement('div');
+    notification.className = 'notification';
+    notification.style.cssText = `
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        padding: 16px 24px;
+        border-radius: 8px;
+        color: white;
+        font-weight: 500;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        z-index: 10000;
+        animation: slideIn 0.3s ease-out;
+        max-width: 400px;
+    `;
+    
+    // Couleurs selon le type
+    const colors = {
+        success: '#388e3c',
+        error: '#d32f2f',
+        warning: '#f57c00',
+        info: '#1976d2'
     };
     
-    for (let i = 1; i <= 8; i++) {
-        document.getElementById(`pj${i}`).value = '';
-        document.getElementById(`status${i}`).textContent = '❌ Non uploadé';
-        document.getElementById(`status${i}`).className = 'status';
-    }
+    notification.style.background = colors[type] || colors.info;
+    notification.textContent = message;
     
-    document.getElementById('rgpdConsent').checked = false;
-    updateProgress();
+    // Ajouter au DOM
+    document.body.appendChild(notification);
+    
+    // Supprimer après 4 secondes
+    setTimeout(() => {
+        notification.style.animation = 'slideOut 0.3s ease-out';
+        setTimeout(() => {
+            notification.remove();
+        }, 300);
+    }, 4000);
 }
 
-function closeModal() {
-    document.getElementById('confirmModal').style.display = 'none';
-    document.getElementById('successModal').style.display = 'none';
-}
-
-window.addEventListener('click', function(event) {
-    const confirmModal = document.getElementById('confirmModal');
-    const successModal = document.getElementById('successModal');
+// ============================================
+// ANIMATIONS CSS
+// ============================================
+const style = document.createElement('style');
+style.textContent = `
+    @keyframes slideIn {
+        from {
+            transform: translateX(400px);
+            opacity: 0;
+        }
+        to {
+            transform: translateX(0);
+            opacity: 1;
+        }
+    }
     
-    if (event.target === confirmModal) {
-        confirmModal.style.display = 'none';
+    @keyframes slideOut {
+        from {
+            transform: translateX(0);
+            opacity: 1;
+        }
+        to {
+            transform: translateX(400px);
+            opacity: 0;
+        }
     }
-    if (event.target === successModal) {
-        successModal.style.display = 'none';
-    }
-});
+`;
+document.head.appendChild(style);
 
-window.addEventListener('error', function(event) {
-    console.error('❌ Erreur JavaScript:', event.error);
-});
+// ============================================
+// FONCTIONS GLOBALES (appelées depuis HTML)
+// ============================================
+window.enableDemoMode = enableDemoMode;
 
-console.log('✅ Script AGEFICE initialisé avec succès');
-console.log('📋 Configuration:', {
-    totalPdfFields: formState.totalPdfFields,
-    totalAttachments: formState.totalAttachments,
-    adobeClientId: ADOBE_CLIENT_ID ? 'Configuré' : 'À configurer'
-});
+console.log('✅ Script AGEFICE chargé avec succès');
